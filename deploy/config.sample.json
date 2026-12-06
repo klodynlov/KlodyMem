@@ -10,6 +10,7 @@
     "quitGraceSeconds" : 5,
     "suspendAtHigh" : true
   },
+  "gatewayURL" : "http:\/\/127.0.0.1:8090",
   "manageable" : [
     {
       "maxAction" : "quit",
@@ -22,12 +23,16 @@
     },
     {
       "maxAction" : "suspend",
-      "name" : "mlx_server_guarded.py"
+      "name" : "mlx_server_guarded.py",
+      "suspendable" : false
     },
     "indexer_worker.py",
     "acestep_cli_v15.py",
     "acestep_cli.py",
-    "_acestep_essence_worker.py"
+    "_acestep_essence_worker.py",
+    "run_usvg.py",
+    "run_usvg_gguf.py",
+    "llama-mtmd-cli"
   ],
   "pollSeconds" : 5,
   "protected" : [
