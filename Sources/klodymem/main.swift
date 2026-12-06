@@ -236,6 +236,97 @@ case "reserve":
     print("")
     exit(after.headroomBytes >= target ? 0 : 1)
 
+case "flush":
+    // Les arguments restants désignent des workers précis ; aucun = tous les inactifs.
+    let client: GatewayClient
+    let workers: [GatewayWorker]
+    do {
+        client = try GatewayClient(urlString: config.gatewayURL)
+        workers = try client.workers()
+    } catch {
+        fail("\(error)")
+    }
+    let plan = FlushPlan.make(workers: workers, only: argv)
+    let before = sampler.sample()
+
+    if !asJSON {
+        print("")
+        print("  Passerelle     \(client.baseURL.absoluteString)")
+        print("  Marge          \(Bytes.human(before.headroomBytes))")
+        for s in plan.skipped {
+            print("  " + Ansi.dim("· \(s.key) ignoré — \(s.reason)"))
+        }
+    }
+    if plan.unload.isEmpty {
+        if asJSON {
+            emitJSON(["unloaded": [String](), "failed": [String]()])
+        } else {
+            print("  " + Ansi.green("Aucun modèle inactif chargé — rien à décharger."))
+            print("")
+        }
+        exit(plan.skipped.contains { $0.reason == "inconnu de la passerelle" } ? 2 : 0)
+    }
+    if !asJSON {
+        print("  À décharger")
+        for w in plan.unload {
+            print("    · \(w.key) " + Ansi.dim("(\(w.modelID), ~\(Bytes.human(w.estBytes)))"))
+        }
+        print("  Estimé         ~\(Bytes.human(plan.estimatedBytes))"
+            + (dryRun ? Ansi.yellow("  — simulation, rien n'est déchargé") : ""))
+        print("")
+    }
+    if dryRun { exit(0) }
+
+    // Décharger coûte un rechargement au prochain appel (de quelques secondes
+    // à quelques minutes pour un 35B) : confirmer en interactif.
+    if !assumeYes {
+        guard isatty(STDIN_FILENO) == 1 else {
+            fail("ajouter --yes pour décharger sans confirmation")
+        }
+        print("  Les modèles seront rechargés au prochain appel. Confirmer [o/N] ", terminator: "")
+        fflush(stdout)
+        let answer = readLine()?.trimmingCharacters(in: .whitespaces).lowercased() ?? ""
+        guard ["o", "oui", "y", "yes"].contains(answer) else {
+            print("annulé")
+            exit(1)
+        }
+    }
+
+    var unloaded: [String] = []
+    var failed: [String] = []
+    for w in plan.unload {
+        do {
+            try client.unload(w.key)
+            unloaded.append(w.key)
+            if !asJSON { print("  " + Ansi.green("✓") + " \(w.key) déchargé") }
+        } catch {
+            failed.append(w.key)
+            if !asJSON { print("  " + Ansi.red("✗") + " \(w.key) — \(error)") }
+        }
+    }
+    // Le noyau rend les pages du worker arrêté avec un léger décalage.
+    Thread.sleep(forTimeInterval: 1.5)
+    let after = sampler.sample()
+    let gained = after.headroomBytes > before.headroomBytes
+        ? after.headroomBytes - before.headroomBytes : 0
+    if asJSON {
+        struct FlushReport: Encodable {
+            let unloaded: [String]
+            let failed: [String]
+            let headroomBeforeBytes: UInt64
+            let headroomAfterBytes: UInt64
+        }
+        emitJSON(FlushReport(unloaded: unloaded, failed: failed,
+                             headroomBeforeBytes: before.headroomBytes,
+                             headroomAfterBytes: after.headroomBytes))
+    } else {
+        print("")
+        print("  Marge finale   \(Bytes.human(after.headroomBytes))  "
+            + Ansi.dim("(+\(Bytes.human(gained)))"))
+        print("")
+    }
+    exit(failed.isEmpty ? 0 : 1)
+
 case "suspend", "resume", "quit", "kill":
     guard let needle = argv.first else { fail("usage : klodymem \(command) <application|pid>") }
     let groups = ProcessInventory.currentGroups()

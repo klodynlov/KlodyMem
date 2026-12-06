@@ -118,6 +118,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             menu.addItem(info("Garde", "inactif — surveillance locale seulement"))
         }
 
+        if let flush = flushItem() { menu.addItem(flush) }
+
         let reveal = NSMenuItem(
             title: "Ouvrir le Moniteur d'activité",
             action: #selector(openActivityMonitor), keyEquivalent: ""
@@ -207,6 +209,77 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             )
         }
         refresh()
+    }
+
+    // MARK: - Vidage du cache de modèles
+
+    /// Item présent seulement si la passerelle répond et porte au moins un
+    /// modèle chargé et inactif. Délai court : passerelle arrêtée = connexion
+    /// refusée immédiate ; on ne bloque jamais l'ouverture du menu longtemps.
+    private func flushItem() -> NSMenuItem? {
+        guard let client = try? GatewayClient(urlString: config.gatewayURL),
+              let workers = try? client.workers(timeout: 0.4)
+        else { return nil }
+        let plan = FlushPlan.make(workers: workers)
+        guard !plan.unload.isEmpty else { return nil }
+        let names = plan.unload.map(\.key).joined(separator: ", ")
+        let item = NSMenuItem(
+            title: "Vider le cache de modèles (\(names), ~\(Bytes.human(plan.estimatedBytes)))…",
+            action: #selector(flushModels(_:)), keyEquivalent: ""
+        )
+        item.target = self
+        item.toolTip = "Décharge les modèles inactifs de la passerelle MLX. "
+            + "Ils seront rechargés au prochain appel."
+        return item
+    }
+
+    @objc private func flushModels(_ sender: NSMenuItem) {
+        guard let client = try? GatewayClient(urlString: config.gatewayURL),
+              let workers = try? client.workers()
+        else { return }
+        let plan = FlushPlan.make(workers: workers)
+        guard !plan.unload.isEmpty else { return }
+
+        let alert = NSAlert()
+        alert.messageText = "Vider le cache de modèles ?"
+        alert.informativeText = plan.unload
+            .map { "• \($0.key) — ~\(Bytes.human($0.estBytes))" }
+            .joined(separator: "\n")
+            + "\n\nRien n'est perdu : chaque modèle sera rechargé à son prochain appel "
+            + "(quelques secondes à quelques minutes)."
+        alert.addButton(withTitle: "Décharger")
+        alert.addButton(withTitle: "Annuler")
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        // Arrêter un worker 35B prend quelques secondes : hors du thread principal.
+        let before = sampler.sample().headroomBytes
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var done: [String] = []
+            var errors: [String] = []
+            for w in plan.unload {
+                do {
+                    try client.unload(w.key)
+                    done.append(w.key)
+                } catch {
+                    errors.append("\(w.key) : \(error)")
+                }
+            }
+            Thread.sleep(forTimeInterval: 1.5)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                let after = self.sampler.sample().headroomBytes
+                let gained = after > before ? after - before : 0
+                Notifier().post(
+                    title: errors.isEmpty ? "Cache de modèles vidé" : "Vidage partiel",
+                    subtitle: done.isEmpty ? nil : done.joined(separator: ", "),
+                    body: errors.isEmpty
+                        ? "+\(Bytes.human(gained)) de marge (\(Bytes.human(after)))"
+                        : errors.joined(separator: "\n")
+                )
+                self.refresh()
+            }
+        }
     }
 
     @objc private func openActivityMonitor() {

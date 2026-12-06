@@ -209,6 +209,10 @@ public struct Config: Codable, Sendable, Equatable {
     /// Ignorer les groupes plus petits que ça dans les rapports.
     public var reportFloorBytes: UInt64 = 128 << 20
 
+    /// Passerelle MLX locale (klody-core) dont `flush` décharge les modèles
+    /// inactifs. Loopback uniquement ; chaîne vide = fonction désactivée.
+    public var gatewayURL: String = "http://127.0.0.1:8090"
+
     public init() {}
 
     public init(from decoder: Decoder) throws {
@@ -220,6 +224,7 @@ public struct Config: Codable, Sendable, Equatable {
         protected = c.value(.protected, d.protected)
         manageable = c.value(.manageable, d.manageable)
         reportFloorBytes = c.value(.reportFloorBytes, d.reportFloorBytes)
+        gatewayURL = c.value(.gatewayURL, d.gatewayURL)
     }
 
     /// Process dont la suspension ou l'arrêt casse la session. Non
