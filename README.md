@@ -81,6 +81,7 @@ Lecture
 Action
   guard [--dry-run]            boucle de surveillance ; applique la politique
   reserve <TAILLE> [--dry-run] libère de la place avant un gros job (« 40G »)
+  flush [WORKER…] [--dry-run]  vide le cache de modèles de la passerelle MLX
   suspend | resume <app|pid>   SIGSTOP / SIGCONT — réversible
   quit | kill <app|pid>        arrêt propre / SIGKILL (désactivé par défaut)
 
@@ -101,6 +102,25 @@ klodymem reserve 40G             # l'exécuter
 
 Escalade du moins destructif au plus destructif, en remesurant la marge réelle
 après chaque étape et en s'arrêtant dès que la cible est atteinte.
+
+### `flush` — vider le cache de modèles
+
+```sh
+klodymem flush --dry-run   # quels modèles inactifs seraient déchargés
+klodymem flush             # les décharger (confirmation ; --yes pour un script)
+klodymem flush brain       # un worker précis
+```
+
+Demande à la passerelle MLX locale (`gatewayURL`, défaut
+`http://127.0.0.1:8090`, loopback uniquement) de décharger ses modèles
+**chargés et inactifs** ; un worker qui sert une requête est ignoré. La
+passerelle les recharge d'elle-même au prochain appel. Aussi dans la barre de
+menus : « Vider le cache de modèles… », visible seulement s'il y a quelque
+chose à décharger.
+
+Pourquoi pas `purge` : la marge de KlodyMem compte déjà les fichiers en cache
+comme récupérables — les vider ne la change pas, et `purge` exige root.
+`gatewayURL: ""` désactive la fonction.
 
 ## Éprouver une politique sans risque
 

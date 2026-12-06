@@ -16,6 +16,8 @@ func printUsage() {
       \(Ansi.bold("Action"))
         guard [--dry-run]            boucle de surveillance ; applique la politique
         reserve <TAILLE> [--dry-run] libère de la place avant un gros job (« 40G »)
+        flush [WORKER…] [--dry-run]  vide le cache de modèles : décharge les modèles
+                                     inactifs de la passerelle MLX (rechargés au besoin)
         suspend <app|pid>            SIGSTOP — réversible, libère vers le compresseur
         resume <app|pid>             SIGCONT
         quit <app|pid>               arrêt propre (l'app peut sauvegarder)
